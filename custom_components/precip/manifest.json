@@ -3,7 +3,11 @@
   "name": "Precip",
   "after_dependencies": [
     "ai_task",
-    "mobile_app"
+    "frontend",
+    "http",
+    "mobile_app",
+    "panel_custom",
+    "websocket_api"
   ],
   "codeowners": [
     "@jray222"
@@ -15,8 +19,7 @@
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/jray222/precip/issues",
   "requirements": [
-    "numpy>=1.26.0",
-    "Pillow>=10.0.0"
+    "numpy>=1.26.0"
   ],
   "version": "0.1.0"
 }
