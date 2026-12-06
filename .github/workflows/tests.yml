@@ -1,0 +1,44 @@
+name: Tests & Frontend Bundle
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  pytest:
+    name: Python Lint & Pytest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pytest-homeassistant-custom-component numpy Pillow aiohttp aioresponses ruff
+      - name: Lint with ruff
+        run: ruff check custom_components tests
+      - name: Run pytest
+        run: pytest -v
+
+  frontend:
+    name: Verify Committed Card Bundle
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: frontend-src/package-lock.json
+      - name: Build & verify bundle matches git
+        working-directory: frontend-src
+        run: |
+          npm ci
+          npm run typecheck
+          npm run build
+          git diff --exit-code ../custom_components/precip/frontend/precip-card.js

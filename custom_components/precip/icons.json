@@ -1,0 +1,68 @@
+{
+  "entity": {
+    "sensor": {
+      "status": {
+        "default": "mdi:weather-pouring",
+        "state": {
+          "clear": "mdi:weather-partly-cloudy",
+          "approaching": "mdi:weather-rainy",
+          "raining": "mdi:weather-pouring"
+        }
+      },
+      "eta": {
+        "default": "mdi:clock-alert-outline"
+      },
+      "end_time": {
+        "default": "mdi:clock-end"
+      },
+      "severity": {
+        "default": "mdi:alert-octagon-outline"
+      },
+      "intensity": {
+        "default": "mdi:weather-pouring",
+        "state": {
+          "none": "mdi:weather-sunny",
+          "light": "mdi:weather-rainy",
+          "moderate": "mdi:weather-pouring",
+          "heavy": "mdi:weather-lightning-rainy",
+          "severe": "mdi:weather-hurricane"
+        }
+      },
+      "confidence": {
+        "default": "mdi:shield-check-outline"
+      },
+      "motion": {
+        "default": "mdi:compass-outline"
+      },
+      "summary": {
+        "default": "mdi:text-box-outline"
+      },
+      "ai_cost_today": {
+        "default": "mdi:cash"
+      }
+    },
+    "binary_sensor": {
+      "precip_incoming": {
+        "default": "mdi:weather-pouring",
+        "state": {
+          "off": "mdi:weather-partly-cloudy",
+          "on": "mdi:weather-pouring"
+        }
+      },
+      "provider_health": {
+        "default": "mdi:radar"
+      }
+    },
+    "camera": {
+      "radar": {
+        "default": "mdi:radar"
+      }
+    }
+  },
+  "services": {
+    "analyze_now": "mdi:radar",
+    "snooze": "mdi:bell-sleep-outline",
+    "unsnooze": "mdi:bell-ring-outline",
+    "benchmark_ai": "mdi:creation"
+  }
+}

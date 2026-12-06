@@ -1,0 +1,178 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Precip — Radar Sources & Home Location",
+        "description": "Configure your home coordinates and choose which weather radar and alert feeds Precip should cross-check.",
+        "data": {
+          "name": "Name",
+          "latitude": "Latitude",
+          "longitude": "Longitude",
+          "providers": "Enabled radar & weather providers",
+          "owm_api_key": "OpenWeatherMap API key (only needed if OpenWeatherMap is selected)"
+        }
+      },
+      "ai_notify": {
+        "title": "Precip — AI Vision & Notifications",
+        "description": "AI vision runs only when precipitation is inside the watch radius or providers disagree. Direct API keys are stored unencrypted in Home Assistant's config storage; using Home Assistant AI Task avoids storing keys here.",
+        "data": {
+          "ai_backend": "AI backend",
+          "ai_task_entity": "Home Assistant AI Task entity",
+          "ai_model": "Model name (direct provider only, e.g. gemini-2.5-flash-lite or claude-haiku-4-5)",
+          "ai_api_key": "Direct AI API key",
+          "ai_base_url": "OpenAI-compatible base URL (e.g. http://localhost:11434/v1 for Ollama)",
+          "notify_targets": "Phones / notification services"
+        }
+      }
+    },
+    "error": {
+      "no_providers_selected": "Select at least one radar provider.",
+      "owm_api_key_required": "OpenWeatherMap requires an API key.",
+      "invalid_owm_api_key": "Invalid OpenWeatherMap API key.",
+      "owm_unreachable": "Could not reach OpenWeatherMap tile server.",
+      "invalid_ai_task_entity": "Please choose a valid ai_task.* entity.",
+      "ai_api_key_required": "An API key is required for the selected direct AI provider.",
+      "invalid_ai_api_key": "The AI provider rejected the API key.",
+      "invalid_ai_base_url": "Base URL must be a valid http:// or https:// endpoint.",
+      "ai_endpoint_unreachable": "Could not reach the AI provider endpoint."
+    },
+    "abort": {
+      "already_configured": "Precip is already configured for this location."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Precip Options",
+        "description": "Tune radii, Midwest storm notification behavior, radar providers, and AI vision settings.",
+        "data": {
+          "notify_targets": "Phones / notification services",
+          "watch_radius_km": "Watch radius (triggers AI verification)",
+          "alert_radius_km": "Alert radius (path corridor around home)",
+          "lead_time_min": "Approaching alert lead time",
+          "min_severity": "Minimum severity to notify (0-5)",
+          "sound_only_first_or_severity_change": "Sound only on first approaching update or severity increase",
+          "silent_end_updates": "Silently update notification when estimated end shifts >= 20 min",
+          "notify_on_end": "Send notification when precipitation ends",
+          "nws_warning_bypass": "Always notify immediately on NWS Warnings",
+          "click_path": "Notification tap destination path",
+          "update_interval_min": "Radar polling interval",
+          "latitude": "Latitude",
+          "longitude": "Longitude",
+          "providers": "Enabled radar & weather providers",
+          "owm_api_key": "OpenWeatherMap API key",
+          "ai_backend": "AI backend",
+          "ai_task_entity": "Home Assistant AI Task entity",
+          "ai_model": "Direct AI model name",
+          "ai_api_key": "Direct AI API key (stored unencrypted in HA config)",
+          "ai_base_url": "OpenAI-compatible base URL",
+          "ai_price_in_per_m": "AI input price ($ per 1M tokens)",
+          "ai_price_out_per_m": "AI output price ($ per 1M tokens)"
+        }
+      }
+    },
+    "error": {
+      "no_providers_selected": "Select at least one radar provider.",
+      "owm_api_key_required": "OpenWeatherMap requires an API key.",
+      "invalid_owm_api_key": "Invalid OpenWeatherMap API key.",
+      "owm_unreachable": "Could not reach OpenWeatherMap tile server.",
+      "invalid_ai_task_entity": "Please choose a valid ai_task.* entity.",
+      "ai_api_key_required": "An API key is required for the selected direct AI provider.",
+      "invalid_ai_api_key": "The AI provider rejected the API key.",
+      "invalid_ai_base_url": "Base URL must be a valid http:// or https:// endpoint.",
+      "ai_endpoint_unreachable": "Could not reach the AI provider endpoint."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "status": {
+        "name": "Status",
+        "state": {
+          "clear": "All clear",
+          "approaching": "Approaching",
+          "raining": "Raining"
+        }
+      },
+      "severity": {
+        "name": "Severity"
+      },
+      "end_time": {
+        "name": "End time"
+      },
+      "eta": {
+        "name": "ETA"
+      },
+      "intensity": {
+        "name": "Intensity",
+        "state": {
+          "none": "None",
+          "light": "Light",
+          "moderate": "Moderate",
+          "heavy": "Heavy",
+          "severe": "Severe"
+        }
+      },
+      "confidence": {
+        "name": "Confidence"
+      },
+      "motion": {
+        "name": "Motion"
+      },
+      "summary": {
+        "name": "Summary"
+      },
+      "ai_cost_today": {
+        "name": "AI cost today"
+      }
+    },
+    "binary_sensor": {
+      "precip_incoming": {
+        "name": "Precip incoming"
+      },
+      "provider_health": {
+        "name": "Provider health"
+      }
+    },
+    "camera": {
+      "radar": {
+        "name": "Radar"
+      }
+    }
+  },
+  "services": {
+    "analyze_now": {
+      "name": "Analyze now",
+      "description": "Run an immediate radar analysis cycle.",
+      "fields": {
+        "force_ai": {
+          "name": "Force AI analysis",
+          "description": "Run AI vision analysis even when skies are clear."
+        }
+      }
+    },
+    "snooze": {
+      "name": "Snooze storm",
+      "description": "Mute notifications for the active storm event only (never mutes NWS Warnings).",
+      "fields": {
+        "duration": {
+          "name": "Duration",
+          "description": "Hours to snooze the current storm."
+        }
+      }
+    },
+    "unsnooze": {
+      "name": "Unsnooze storm",
+      "description": "Resume notifications for the active storm event."
+    },
+    "benchmark_ai": {
+      "name": "Benchmark AI providers",
+      "description": "Run saved storm events across configured AI backends and compare accuracy, latency, and cost.",
+      "fields": {
+        "max_events": {
+          "name": "Maximum events",
+          "description": "Maximum number of saved storm snapshots to evaluate."
+        }
+      }
+    }
+  }
+}

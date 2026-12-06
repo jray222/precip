@@ -1,0 +1,22 @@
+{
+  "domain": "precip",
+  "name": "Precip",
+  "after_dependencies": [
+    "ai_task",
+    "mobile_app"
+  ],
+  "codeowners": [
+    "@jray222"
+  ],
+  "config_flow": true,
+  "dependencies": [],
+  "documentation": "https://github.com/jray222/precip",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/jray222/precip/issues",
+  "requirements": [
+    "numpy>=1.26.0",
+    "Pillow>=10.0.0"
+  ],
+  "version": "0.1.0"
+}
