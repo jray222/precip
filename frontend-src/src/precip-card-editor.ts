@@ -21,7 +21,8 @@ export class PrecipCardEditor extends LitElement {
       color: var(--primary-text-color);
       gap: 12px;
     }
-    input[type="text"] {
+    input[type="text"],
+    select {
       flex: 1;
       max-width: 240px;
       padding: 6px 10px;
@@ -70,6 +71,27 @@ export class PrecipCardEditor extends LitElement {
           />
         </label>
         <label>
+          <span>Distance &amp; speed units</span>
+          <select
+            .value=${this._config.units || "auto"}
+            @change=${(ev: Event) =>
+              this._updateField(
+                "units",
+                (ev.target as HTMLSelectElement).value as PrecipCardConfig["units"]
+              )}
+          >
+            <option value="auto" ?selected=${(this._config.units || "auto") === "auto"}>
+              Auto (follow integration / HA)
+            </option>
+            <option value="imperial" ?selected=${this._config.units === "imperial"}>
+              Miles (mi / mph)
+            </option>
+            <option value="metric" ?selected=${this._config.units === "metric"}>
+              Kilometers (km / km/h)
+            </option>
+          </select>
+        </label>
+        <label>
           <span>Compact mode (header + timeline + facts only)</span>
           <input
             type="checkbox"
@@ -85,6 +107,15 @@ export class PrecipCardEditor extends LitElement {
             .checked=${this._config.show_radar !== false}
             @change=${(ev: Event) =>
               this._updateField("show_radar", (ev.target as HTMLInputElement).checked)}
+          />
+        </label>
+        <label>
+          <span>Show lightning tracking &amp; probability</span>
+          <input
+            type="checkbox"
+            .checked=${this._config.show_lightning !== false}
+            @change=${(ev: Event) =>
+              this._updateField("show_lightning", (ev.target as HTMLInputElement).checked)}
           />
         </label>
         <label>

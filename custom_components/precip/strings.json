@@ -8,6 +8,7 @@
           "name": "Name",
           "latitude": "Latitude",
           "longitude": "Longitude",
+          "unit_system": "Distance & speed units (mi/mph or km/km/h)",
           "providers": "Enabled radar & weather providers",
           "owm_api_key": "OpenWeatherMap API key (only needed if OpenWeatherMap is selected)"
         }
@@ -46,6 +47,7 @@
         "title": "Precip Options",
         "description": "Tune radii, Midwest storm notification behavior, radar providers, and AI vision settings.",
         "data": {
+          "unit_system": "Distance & speed units (mi/mph or km/km/h)",
           "notify_targets": "Phones / notification services",
           "watch_radius_km": "Watch radius (triggers AI verification)",
           "alert_radius_km": "Alert radius (path corridor around home)",
@@ -123,11 +125,23 @@
       },
       "ai_cost_today": {
         "name": "AI cost today"
+      },
+      "lightning_probability": {
+        "name": "Lightning probability"
+      },
+      "lightning_strikes": {
+        "name": "Lightning strikes"
+      },
+      "lightning_distance": {
+        "name": "Closest lightning"
       }
     },
     "binary_sensor": {
       "precip_incoming": {
         "name": "Precip incoming"
+      },
+      "lightning_nearby": {
+        "name": "Lightning nearby"
       },
       "provider_health": {
         "name": "Provider health"

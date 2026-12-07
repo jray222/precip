@@ -51,9 +51,19 @@ async def async_get_config_entry_diagnostics(
         diag["runtime"] = {
             "phase": snap.phase,
             "event_id": snap.event_id,
+            "unit_system": snap.unit_system,
             "tile_cache_entries": len(coordinator.tile_cache),
             "provider_health": snap.provider_health,
             "provider_errors": snap.provider_errors,
+            "lightning": {
+                "probability": snap.lightning.probability,
+                "risk_level": snap.lightning.risk_level,
+                "strikes_in_watch": snap.lightning.strikes_in_watch,
+                "strikes_in_alert": snap.lightning.strikes_in_alert,
+                "closest_km": snap.lightning.closest_km,
+                "trend": snap.lightning.trend,
+                "source_online": snap.lightning.source_online,
+            },
             "consensus": {
                 "present": snap.consensus.present,
                 "at_home": snap.consensus.at_home,

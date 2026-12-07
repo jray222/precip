@@ -8,6 +8,7 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 
+from .analysis.units import km_to_mi
 from .const import DOMAIN
 from .coordinator import PrecipDataUpdateCoordinator
 
@@ -16,6 +17,7 @@ def _serialize_coordinator(coordinator: PrecipDataUpdateCoordinator) -> dict[str
     snap = coordinator.data
     if snap is None:
         return {"ready": False}
+    lt = snap.lightning
     return {
         "ready": True,
         "phase": snap.phase,
@@ -32,10 +34,24 @@ def _serialize_coordinator(coordinator: PrecipDataUpdateCoordinator) -> dict[str
             else None
         ),
         "end_uncertainty_min": snap.forecast.end_uncertainty_min,
+        "unit_system": snap.unit_system,
         "motion": snap.motion_text,
         "motion_bearing": snap.consensus.bearing_deg,
         "motion_speed_kmh": snap.consensus.speed_kmh,
+        "motion_speed_mph": round(km_to_mi(snap.consensus.speed_kmh), 1),
         "confidence": int(round(snap.forecast.confidence * 100)),
+        "lightning": {
+            "probability": lt.probability,
+            "risk_level": lt.risk_level,
+            "strikes_in_watch": lt.strikes_in_watch,
+            "strikes_in_alert": lt.strikes_in_alert,
+            "closest_km": lt.closest_km,
+            "closest_mi": round(km_to_mi(lt.closest_km), 1) if lt.closest_km is not None else None,
+            "closest_bearing": lt.closest_bearing_deg,
+            "closest_direction": lt.closest_bearing_cardinal,
+            "trend": lt.trend,
+            "last_strike": lt.last_strike_utc.isoformat() if lt.last_strike_utc else None,
+        },
         "last_update": snap.last_update_utc.isoformat(),
         "next_update": snap.next_update_utc.isoformat(),
         "snoozed_until": (

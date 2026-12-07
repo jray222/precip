@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from ..const import SEVERITY_LABELS, VALID_HAZARDS
+from .units import format_distance, format_speed
 
 
 @dataclass
@@ -35,6 +36,9 @@ class NumericEnvironment:
     freezing_rain_mm: float = 0.0
     wind_gusts_kmh: float = 0.0
     cape_j_kg: float = 0.0
+    lifted_index: float | None = None
+    convective_inhibition: float | None = None
+    lightning_potential: float | None = None
     weather_code: int | None = None
     precip_type: str = "rain"  # "rain" | "snow" | "freezing_rain" | "mix"
 
@@ -107,6 +111,10 @@ def estimate_severity(
     present: bool,
     env: NumericEnvironment | None = None,
     nws_alerts: list[AlertSummary] | None = None,
+    unit_system: str = "metric",
+    lightning_in_alert: int = 0,
+    lightning_closest_km: float | None = None,
+    lightning_probability: int = 0,
 ) -> SeverityAssessment:
     """Compute deterministic 0-5 severity score, reasons, hazards, and NWS floor."""
     alerts = nws_alerts or []
@@ -147,7 +155,7 @@ def estimate_severity(
     # 2. Storm speed & organized convective line/bow signature
     if present and peak_dbz >= 30.0 and speed_kmh > 50.0:
         score = max(score, 3)
-        reasons.append(f"fast mover ({round(speed_kmh)} km/h)")
+        reasons.append(f"fast mover ({format_speed(speed_kmh, unit_system)})")
         add_hazard("wind")
         if peak_dbz >= 48.0 and echo_coverage_fraction >= 0.12 and speed_kmh >= 65.0:
             score = max(score, 4)
@@ -194,11 +202,11 @@ def estimate_severity(
         if env.wind_gusts_kmh >= 75.0:
             score = max(score, 4)
             add_hazard("wind")
-            reasons.append(f"gusts ~{round(env.wind_gusts_kmh)} km/h")
+            reasons.append(f"gusts ~{format_speed(env.wind_gusts_kmh, unit_system)}")
         elif env.wind_gusts_kmh >= 55.0 and score >= 2:
             score = max(score, 3)
             add_hazard("wind")
-            reasons.append(f"gusty winds (~{round(env.wind_gusts_kmh)} km/h)")
+            reasons.append(f"gusty winds (~{format_speed(env.wind_gusts_kmh, unit_system)})")
 
         if env.cape_j_kg >= 1500.0 and peak_dbz >= 35.0:
             add_hazard("lightning")
@@ -211,6 +219,21 @@ def estimate_severity(
             add_hazard("heavy_rain")
             score = max(score, 4)
             reasons.append("heavy rainfall rate / ponding risk")
+
+    # 4b. Active lightning strike tracking & high lightning probability
+    if lightning_in_alert > 0:
+        add_hazard("lightning")
+        score = max(score, 3)
+        dist_txt = (
+            f" ({format_distance(lightning_closest_km, unit_system)} away)"
+            if lightning_closest_km is not None
+            else ""
+        )
+        reasons.append(f"lightning strikes in alert radius{dist_txt}")
+    elif lightning_probability >= 55:
+        add_hazard("lightning")
+        if present:
+            score = max(score, 2)
 
     # 5. NWS Active Alerts for the point (set un-lowerable floor of 4-5 for warnings)
     for alert in alerts:

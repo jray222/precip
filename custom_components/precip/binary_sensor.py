@@ -14,6 +14,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from .analysis.units import km_to_mi
 from .const import (
     CONF_PROVIDERS,
     DOMAIN,
@@ -41,6 +42,7 @@ async def async_setup_entry(
 
     entities: list[BinarySensorEntity] = [
         PrecipIncomingBinarySensor(coordinator, entry),
+        PrecipLightningNearbyBinarySensor(coordinator, entry),
     ]
     for pkey in enabled_providers:
         entities.append(PrecipProviderHealthBinarySensor(coordinator, entry, pkey))
@@ -70,6 +72,46 @@ class PrecipIncomingBinarySensor(
         if not self.coordinator.data:
             return None
         return self.coordinator.data.phase in (PHASE_APPROACHING, PHASE_RAINING)
+
+
+class PrecipLightningNearbyBinarySensor(
+    CoordinatorEntity[PrecipDataUpdateCoordinator], BinarySensorEntity
+):
+    """Binary sensor ON when lightning strikes are detected nearby or probability >= 60%."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "lightning_nearby"
+    _attr_name = "Lightning nearby"
+    _attr_device_class = BinarySensorDeviceClass.SAFETY
+
+    def __init__(
+        self, coordinator: PrecipDataUpdateCoordinator, entry: ConfigEntry
+    ) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{entry.entry_id}_lightning_nearby"
+        self._attr_device_info = build_device_info(entry)
+
+    @property
+    def is_on(self) -> bool | None:
+        if not self.coordinator.data:
+            return None
+        lt = self.coordinator.data.lightning
+        return bool(lt.strikes_in_watch > 0 or lt.probability >= 60)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        if not self.coordinator.data:
+            return {}
+        lt = self.coordinator.data.lightning
+        return {
+            "probability": lt.probability,
+            "risk_level": lt.risk_level,
+            "strikes_in_watch": lt.strikes_in_watch,
+            "strikes_in_alert": lt.strikes_in_alert,
+            "closest_km": lt.closest_km,
+            "closest_mi": round(km_to_mi(lt.closest_km), 1) if lt.closest_km is not None else None,
+            "closest_direction": lt.closest_bearing_cardinal,
+        }
 
 
 class PrecipProviderHealthBinarySensor(

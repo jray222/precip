@@ -37,8 +37,8 @@ async def fetch_openmeteo_numeric(
     params = {
         "latitude": f"{latitude:.4f}",
         "longitude": f"{longitude:.4f}",
-        "minutely_15": "precipitation,snowfall,freezing_rain,weather_code",
-        "hourly": "temperature_2m,dew_point_2m,wind_gusts_10m,cape",
+        "minutely_15": "precipitation,snowfall,freezing_rain,weather_code,lightning_potential",
+        "hourly": "temperature_2m,dew_point_2m,wind_gusts_10m,cape,lifted_index,convective_inhibition",
         "past_minutely_15": "2",
         "forecast_minutely_15": "8",
         "forecast_hours": "3",
@@ -67,6 +67,10 @@ async def fetch_openmeteo_numeric(
     frzr_vals: list[float] = [float(x or 0.0) for x in (m15.get("freezing_rain") or [])]
     wcode_vals: list[int | None] = [
         int(x) if x is not None else None for x in (m15.get("weather_code") or [])
+    ]
+    lpi_vals: list[float | None] = [
+        float(x) if x is not None else None
+        for x in (m15.get("lightning_potential") or [])
     ]
 
     # Filter future / current 15-min slots within [-10 min, +120 min]
@@ -109,6 +113,9 @@ async def fetch_openmeteo_numeric(
     dews = [x for x in (hourly.get("dew_point_2m") or []) if x is not None]
     gusts = [float(x or 0.0) for x in (hourly.get("wind_gusts_10m") or [])]
     capes = [float(x or 0.0) for x in (hourly.get("cape") or [])]
+    lifted_indices = [float(x) for x in (hourly.get("lifted_index") or []) if x is not None]
+    cins = [float(x) for x in (hourly.get("convective_inhibition") or []) if x is not None]
+    valid_lpi = [x for x in lpi_vals if x is not None]
 
     next_hour_slots = [s for s in future_slots if 0 <= s[0] <= 60]
     precip_1h = sum(s[1] for s in next_hour_slots)
@@ -135,6 +142,9 @@ async def fetch_openmeteo_numeric(
         freezing_rain_mm=round(frzr_1h, 2),
         wind_gusts_kmh=round(max(gusts[:2], default=0.0), 1),
         cape_j_kg=round(max(capes[:2], default=0.0), 0),
+        lifted_index=round(min(lifted_indices[:2]), 1) if lifted_indices else None,
+        convective_inhibition=round(min(cins[:2]), 1) if cins else None,
+        lightning_potential=round(max(valid_lpi), 2) if valid_lpi else None,
         weather_code=primary_wcode,
         precip_type=p_type,
     )

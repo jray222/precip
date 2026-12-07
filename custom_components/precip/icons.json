@@ -39,6 +39,15 @@
       },
       "ai_cost_today": {
         "default": "mdi:cash"
+      },
+      "lightning_probability": {
+        "default": "mdi:weather-lightning"
+      },
+      "lightning_strikes": {
+        "default": "mdi:lightning-bolt"
+      },
+      "lightning_distance": {
+        "default": "mdi:flash-alert-outline"
       }
     },
     "binary_sensor": {
@@ -47,6 +56,13 @@
         "state": {
           "off": "mdi:weather-partly-cloudy",
           "on": "mdi:weather-pouring"
+        }
+      },
+      "lightning_nearby": {
+        "default": "mdi:lightning-bolt",
+        "state": {
+          "off": "mdi:lightning-bolt-outline",
+          "on": "mdi:lightning-bolt"
         }
       },
       "provider_health": {

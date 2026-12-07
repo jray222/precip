@@ -32,6 +32,23 @@ export interface AIMeta {
   analyzed_at?: string | null;
 }
 
+export interface LightningMeta {
+  probability: number;
+  risk_level: "none" | "low" | "moderate" | "high" | "extreme";
+  strikes_in_watch: number;
+  strikes_in_alert: number;
+  closest_km?: number | null;
+  closest_mi?: number | null;
+  closest_bearing?: number | null;
+  closest_direction?: string | null;
+  trend?: "none" | "increasing" | "steady" | "decreasing";
+  last_strike?: string | null;
+  reasons?: string[];
+  source_online?: boolean;
+}
+
+export type UnitSystem = "imperial" | "metric";
+
 export interface PrecipStatusAttributes {
   event_id?: string | null;
   headline?: string;
@@ -46,10 +63,15 @@ export interface PrecipStatusAttributes {
   duration_min?: number | null;
   end_time?: string | null;
   end_uncertainty_min?: number;
+  unit_system?: UnitSystem;
+  watch_radius_km?: number;
+  alert_radius_km?: number;
   motion?: string;
   motion_bearing?: number | null;
   motion_speed_kmh?: number;
+  motion_speed_mph?: number;
   confidence?: number;
+  lightning?: LightningMeta;
   camera_entity_id?: string;
   providers?: ProviderStatusItem[];
   nws_alerts?: NWSAlertItem[];
@@ -76,6 +98,11 @@ export interface HomeAssistant {
     serviceData?: Record<string, unknown>
   ) => Promise<unknown>;
   themes?: { darkMode?: boolean };
+  config?: {
+    unit_system?: {
+      length?: string;
+    };
+  };
 }
 
 export interface PrecipCardConfig {
@@ -84,6 +111,55 @@ export interface PrecipCardConfig {
   compact?: boolean;
   show_radar?: boolean;
   show_sources?: boolean;
+  show_lightning?: boolean;
+  units?: "auto" | UnitSystem;
+}
+
+export const KM_TO_MI = 0.621371192237334;
+
+export function bearingToCardinal(deg?: number | null): string {
+  if (deg === null || deg === undefined || !Number.isFinite(Number(deg))) {
+    return "";
+  }
+  const dirs = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+  const idx = Math.floor((((Number(deg) % 360) + 360) % 360 + 22.5) / 45) % 8;
+  return dirs[idx];
+}
+
+export function formatMotion(
+  bearing: number | null | undefined,
+  speedKmh: number | undefined,
+  unitSystem: UnitSystem,
+  fallback?: string
+): string {
+  if (
+    bearing === null ||
+    bearing === undefined ||
+    speedKmh === undefined ||
+    !Number.isFinite(Number(speedKmh))
+  ) {
+    return fallback || "Stationary";
+  }
+  const kmh = Number(speedKmh);
+  if (kmh < 2) return "Stationary";
+  const card = bearingToCardinal(bearing);
+  if (unitSystem === "imperial") {
+    return `${card} ${Math.round(kmh * KM_TO_MI)} mph`;
+  }
+  return `${card} ${Math.round(kmh)} km/h`;
+}
+
+export function formatDistance(
+  km: number | null | undefined,
+  unitSystem: UnitSystem,
+  decimals = 1
+): string {
+  if (km === null || km === undefined || !Number.isFinite(Number(km))) {
+    return "—";
+  }
+  const val = unitSystem === "imperial" ? Number(km) * KM_TO_MI : Number(km);
+  const unit = unitSystem === "imperial" ? "mi" : "km";
+  return decimals <= 0 ? `${Math.round(val)} ${unit}` : `${val.toFixed(decimals)} ${unit}`;
 }
 
 export function formatShortTime(iso?: string | null): string {

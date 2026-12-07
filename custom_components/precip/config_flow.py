@@ -10,12 +10,14 @@ from urllib.parse import urlencode
 import aiohttp
 import voluptuous as vol
 from homeassistant import config_entries
+from homeassistant.const import UnitOfLength
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers import selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .ai.openai_compat import DEFAULT_OPENAI_BASE_URL, validate_openai_base_url
+from .analysis.units import km_to_mi, mi_to_km, resolve_unit_system
 from .const import (
     AI_BACKEND_ANTHROPIC,
     AI_BACKEND_GEMINI,
@@ -43,6 +45,7 @@ from .const import (
     CONF_PROVIDERS,
     CONF_SILENT_END_UPDATES,
     CONF_SOUND_FIRST_ONLY,
+    CONF_UNIT_SYSTEM,
     CONF_UPDATE_INTERVAL_MIN,
     CONF_WATCH_RADIUS_KM,
     DEFAULT_AI_PRICE_IN,
@@ -56,12 +59,16 @@ from .const import (
     DEFAULT_NWS_BYPASS,
     DEFAULT_SILENT_END_UPDATES,
     DEFAULT_SOUND_FIRST_ONLY,
+    DEFAULT_UNIT_SYSTEM,
     DEFAULT_UPDATE_INTERVAL_MIN,
     DEFAULT_WATCH_RADIUS_KM,
     DOMAIN,
     PROVIDER_INFO,
     PROVIDER_OPENWEATHERMAP,
     PROVIDER_RAINVIEWER,
+    UNIT_SYSTEM_AUTO,
+    UNIT_SYSTEM_IMPERIAL,
+    UNIT_SYSTEM_METRIC,
     USER_AGENT,
     default_providers_for_location,
 )
@@ -94,6 +101,23 @@ def _provider_select_options() -> list[selector.SelectOptionDict]:
     return [
         selector.SelectOptionDict(value=key, label=meta["name"])
         for key, meta in PROVIDER_INFO.items()
+    ]
+
+
+def _unit_system_options() -> list[selector.SelectOptionDict]:
+    return [
+        selector.SelectOptionDict(
+            value=UNIT_SYSTEM_AUTO,
+            label="Auto (match Home Assistant unit system)",
+        ),
+        selector.SelectOptionDict(
+            value=UNIT_SYSTEM_IMPERIAL,
+            label="Miles (mi, mph)",
+        ),
+        selector.SelectOptionDict(
+            value=UNIT_SYSTEM_METRIC,
+            label="Kilometers (km, km/h)",
+        ),
     ]
 
 
@@ -292,6 +316,9 @@ class PrecipConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     CONF_NAME: str(user_input.get(CONF_NAME) or DEFAULT_NAME),
                     CONF_LATITUDE: lat,
                     CONF_LONGITUDE: lon,
+                    CONF_UNIT_SYSTEM: str(
+                        user_input.get(CONF_UNIT_SYSTEM) or DEFAULT_UNIT_SYSTEM
+                    ),
                     CONF_PROVIDERS: providers,
                     CONF_OWM_API_KEY: str(owm_key or "").strip(),
                 }
@@ -308,6 +335,14 @@ class PrecipConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Required(CONF_LONGITUDE, default=default_lon): selector.NumberSelector(
                     selector.NumberSelectorConfig(
                         min=-180.0, max=180.0, step="any", mode=selector.NumberSelectorMode.BOX
+                    )
+                ),
+                vol.Optional(
+                    CONF_UNIT_SYSTEM, default=DEFAULT_UNIT_SYSTEM
+                ): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=_unit_system_options(),
+                        mode=selector.SelectSelectorMode.DROPDOWN,
                     )
                 ),
                 vol.Required(CONF_PROVIDERS, default=default_provs): selector.SelectSelector(
@@ -394,13 +429,24 @@ class PrecipConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 class PrecipOptionsFlow(config_entries.OptionsFlow):
     """Handle Precip runtime options (§11)."""
 
+    def __init__(self) -> None:
+        self._form_unit_system: str = UNIT_SYSTEM_METRIC
+
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
-        """Manage Precip radii, Midwest notification preferences, providers, and AI settings."""
+        """Manage Precip radii, units, notification preferences, providers, and AI settings."""
         errors: dict[str, str] = {}
         cfg = {**self.config_entry.data, **self.config_entry.options}
         notify_opts = _discover_notify_services(self.hass)
+
+        units_cfg = getattr(self.hass.config, "units", None)
+        hass_is_imperial = bool(
+            units_cfg is not None
+            and getattr(units_cfg, "length_unit", None) == UnitOfLength.MILES
+        )
+        configured_unit = str(cfg.get(CONF_UNIT_SYSTEM, DEFAULT_UNIT_SYSTEM))
+        resolved_unit = resolve_unit_system(configured_unit, hass_is_imperial)
 
         # Ensure already-configured custom targets remain selectable
         existing_targets: list[str] = list(cfg.get(CONF_NOTIFY_TARGETS) or [])
@@ -415,7 +461,32 @@ class PrecipOptionsFlow(config_entries.OptionsFlow):
             errors.update(await async_validate_providers(self.hass, providers, owm_key))
             errors.update(await async_validate_ai_config(self.hass, user_input))
             if not errors:
-                return self.async_create_entry(title="", data=user_input)
+                saved = dict(user_input)
+                if self._form_unit_system == UNIT_SYSTEM_IMPERIAL:
+                    if CONF_WATCH_RADIUS_KM in saved:
+                        saved[CONF_WATCH_RADIUS_KM] = max(
+                            25, min(200, round(mi_to_km(float(saved[CONF_WATCH_RADIUS_KM]))))
+                        )
+                    if CONF_ALERT_RADIUS_KM in saved:
+                        saved[CONF_ALERT_RADIUS_KM] = max(
+                            5, min(80, round(mi_to_km(float(saved[CONF_ALERT_RADIUS_KM]))))
+                        )
+                return self.async_create_entry(title="", data=saved)
+
+        self._form_unit_system = resolved_unit
+        is_imperial = resolved_unit == UNIT_SYSTEM_IMPERIAL
+        watch_km_val = float(cfg.get(CONF_WATCH_RADIUS_KM, DEFAULT_WATCH_RADIUS_KM))
+        alert_km_val = float(cfg.get(CONF_ALERT_RADIUS_KM, DEFAULT_ALERT_RADIUS_KM))
+        watch_default = (
+            max(15, min(125, round(km_to_mi(watch_km_val))))
+            if is_imperial
+            else int(round(watch_km_val))
+        )
+        alert_default = (
+            max(3, min(50, round(km_to_mi(alert_km_val))))
+            if is_imperial
+            else int(round(alert_km_val))
+        )
 
         lat_default = float(cfg.get(CONF_LATITUDE, self.hass.config.latitude or 41.8781))
         lon_default = float(cfg.get(CONF_LONGITUDE, self.hass.config.longitude or -87.6298))
@@ -424,6 +495,14 @@ class PrecipOptionsFlow(config_entries.OptionsFlow):
         )
 
         schema_dict: dict[Any, Any] = {
+            vol.Optional(
+                CONF_UNIT_SYSTEM, default=configured_unit
+            ): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=_unit_system_options(),
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                )
+            ),
             vol.Optional(
                 CONF_NOTIFY_TARGETS, default=existing_targets
             ): selector.SelectSelector(
@@ -436,18 +515,24 @@ class PrecipOptionsFlow(config_entries.OptionsFlow):
             ),
             vol.Required(
                 CONF_WATCH_RADIUS_KM,
-                default=int(cfg.get(CONF_WATCH_RADIUS_KM, DEFAULT_WATCH_RADIUS_KM)),
+                default=watch_default,
             ): selector.NumberSelector(
                 selector.NumberSelectorConfig(
-                    min=25, max=200, step=5, unit_of_measurement="km"
+                    min=15 if is_imperial else 25,
+                    max=125 if is_imperial else 200,
+                    step=5,
+                    unit_of_measurement="mi" if is_imperial else "km",
                 )
             ),
             vol.Required(
                 CONF_ALERT_RADIUS_KM,
-                default=int(cfg.get(CONF_ALERT_RADIUS_KM, DEFAULT_ALERT_RADIUS_KM)),
+                default=alert_default,
             ): selector.NumberSelector(
                 selector.NumberSelectorConfig(
-                    min=5, max=80, step=5, unit_of_measurement="km"
+                    min=3 if is_imperial else 5,
+                    max=50 if is_imperial else 80,
+                    step=1 if is_imperial else 5,
+                    unit_of_measurement="mi" if is_imperial else "km",
                 )
             ),
             vol.Required(

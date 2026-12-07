@@ -6,7 +6,7 @@ from homeassistant.const import Platform
 
 DOMAIN = "precip"
 NAME = "Precip"
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 REPO_URL = "https://github.com/jray222/precip"
 USER_AGENT = f"precip/{VERSION} ({REPO_URL})"
 
@@ -34,6 +34,7 @@ CONF_AI_PRICE_OUT = "ai_price_out_per_m"
 
 # Notification & spatial options
 CONF_NOTIFY_TARGETS = "notify_targets"
+CONF_UNIT_SYSTEM = "unit_system"
 CONF_WATCH_RADIUS_KM = "watch_radius_km"
 CONF_ALERT_RADIUS_KM = "alert_radius_km"
 CONF_LEAD_TIME_MIN = "lead_time_min"
@@ -44,6 +45,15 @@ CONF_NOTIFY_ON_END = "notify_on_end"
 CONF_NWS_BYPASS = "nws_warning_bypass"
 CONF_UPDATE_INTERVAL_MIN = "update_interval_min"
 CONF_CLICK_PATH = "click_path"
+
+# Distance / speed unit systems
+UNIT_SYSTEM_AUTO = "auto"
+UNIT_SYSTEM_IMPERIAL = "imperial"
+UNIT_SYSTEM_METRIC = "metric"
+UNIT_SYSTEMS = [UNIT_SYSTEM_AUTO, UNIT_SYSTEM_IMPERIAL, UNIT_SYSTEM_METRIC]
+DEFAULT_UNIT_SYSTEM = UNIT_SYSTEM_AUTO
+KM_TO_MI = 0.621371192237334
+MI_TO_KM = 1.609344
 
 # AI Backends
 AI_BACKEND_NONE = "none"
@@ -67,6 +77,7 @@ PROVIDER_NOAA_MRMS = "noaa_mrms"
 PROVIDER_OPENWEATHERMAP = "openweathermap"
 PROVIDER_OPENMETEO = "openmeteo"
 PROVIDER_NWS_ALERTS = "nws_alerts"
+PROVIDER_NOAA_LIGHTNING = "noaa_lightning"
 
 ALL_PROVIDERS = [
     PROVIDER_RAINVIEWER,
@@ -75,6 +86,7 @@ ALL_PROVIDERS = [
     PROVIDER_OPENWEATHERMAP,
     PROVIDER_OPENMETEO,
     PROVIDER_NWS_ALERTS,
+    PROVIDER_NOAA_LIGHTNING,
 ]
 
 RADAR_IMAGERY_PROVIDERS = {
@@ -136,6 +148,13 @@ PROVIDER_INFO: dict[str, dict[str, str]] = {
         "attribution": "National Weather Service API (api.weather.gov)",
         "tos_url": "https://www.weather.gov/documentation/services-web-api",
         "docs_url": "https://www.weather.gov/documentation/services-web-api",
+    },
+    PROVIDER_NOAA_LIGHTNING: {
+        "name": "NOAA Lightning (Americas)",
+        "coverage": "americas",
+        "attribution": "Lightning Strike Density via NOAA nowCOAST (NLDN/GLD360)",
+        "tos_url": "https://www.weather.gov/disclaimer",
+        "docs_url": "https://nowcoast.noaa.gov/",
     },
 }
 
@@ -249,6 +268,7 @@ def default_providers_for_location(latitude: float, longitude: float) -> list[st
             PROVIDER_NOAA_MRMS,
             PROVIDER_OPENMETEO,
             PROVIDER_NWS_ALERTS,
+            PROVIDER_NOAA_LIGHTNING,
         ]
     return [
         PROVIDER_RAINVIEWER,

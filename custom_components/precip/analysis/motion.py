@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 import numpy as np
 
 from .palette import dbz_to_intensity_class
+from .units import format_speed
 
 PRECIP_THRESHOLD_DBZ = 20.0
 MOTION_ECHO_MIN_DBZ = 15.0
@@ -64,12 +65,16 @@ def bearing_to_cardinal(bearing_deg: float | None) -> str:
     return dirs[idx]
 
 
-def format_motion_text(bearing_deg: float | None, speed_kmh: float) -> str:
-    """Format motion vector as human-readable string, e.g. 'NE 40 km/h'."""
+def format_motion_text(
+    bearing_deg: float | None,
+    speed_kmh: float,
+    unit_system: str = "metric",
+) -> str:
+    """Format motion vector as human-readable string, e.g. 'NE 40 km/h' or 'NE 25 mph'."""
     if bearing_deg is None or speed_kmh < 2.0:
         return "Stationary"
     card = bearing_to_cardinal(bearing_deg)
-    return f"{card} {round(speed_kmh)} km/h"
+    return f"{card} {format_speed(speed_kmh, unit_system)}"
 
 
 def _subpixel_parabolic_offset(c_minus: float, c_zero: float, c_plus: float) -> float:

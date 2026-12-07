@@ -12,6 +12,7 @@ from PIL import Image, ImageDraw, ImageFont
 from ..const import CAMERA_IMAGE_SIZE, COMPOSITE_IMAGE_SIZE
 from .motion import format_motion_text
 from .palette import dbz_to_display_rgba
+from .units import convert_distance, distance_unit_label
 
 
 def _draw_dashed_circle(
@@ -70,6 +71,30 @@ def _draw_motion_arrow(
     draw.polygon([(ax1, ay1), (left_x, left_y), (right_x, right_y)], fill=arrow_color)
 
 
+def _draw_lightning_markers(
+    draw: ImageDraw.ImageDraw,
+    size: int,
+    lightning_points: list[tuple[float, float, float]] | None,
+) -> None:
+    """Draw bright lightning strike markers at normalized (x_frac, y_frac, intensity) coords."""
+    if not lightning_points or size < 160:
+        return
+    r = max(3, size // 128)
+    for x_frac, y_frac, intensity in lightning_points[:30]:
+        px = max(r + 2, min(size - r - 2, x_frac * size))
+        py = max(r + 2, min(size - r - 2, y_frac * size))
+        # High-contrast dark halo + bright yellow/orange lightning diamond
+        fill = (254, 240, 138, 255) if intensity < 0.7 else (250, 204, 21, 255)
+        outline = (220, 38, 38, 255) if intensity >= 0.8 else (15, 23, 42, 240)
+        pts = [
+            (px, py - r - 1),
+            (px + r, py),
+            (px, py + r + 1),
+            (px - r, py),
+        ]
+        draw.polygon(pts, fill=fill, outline=outline)
+
+
 def _render_radar_square(
     dbz_grid: np.ndarray | None,
     size: int,
@@ -80,6 +105,8 @@ def _render_radar_square(
     label_top: str = "",
     label_bottom: str = "",
     is_forecast: bool = False,
+    unit_system: str = "metric",
+    lightning_points: list[tuple[float, float, float]] | None = None,
 ) -> Image.Image:
     """Render a single square radar frame with dark basemap, range rings, home pin, and labels."""
     base = Image.new("RGBA", (size, size), (15, 23, 42, 255))
@@ -119,6 +146,10 @@ def _render_radar_square(
         width=2,
     )
 
+    # Lightning strike markers on observed frames
+    if not is_forecast and lightning_points:
+        _draw_lightning_markers(draw, size, lightning_points)
+
     # Motion vector arrow
     if size >= 240:
         _draw_motion_arrow(
@@ -147,15 +178,18 @@ def _render_radar_square(
         draw.text((size - 14, cy - 6), "E", fill=(148, 163, 184, 220), font=font)
 
         # Ring distance labels
+        dist_unit = distance_unit_label(unit_system)
+        alert_disp = round(convert_distance(alert_radius_km, unit_system))
+        watch_disp = round(convert_distance(watch_radius_km, unit_system))
         draw.text(
             (cx + 6, max(18, int(cy - alert_r_px + 4))),
-            f"{round(alert_radius_km)}km",
+            f"{alert_disp}{dist_unit}",
             fill=(251, 191, 36, 220),
             font=font,
         )
         draw.text(
             (cx + 6, max(4, int(cy - watch_r_px + 4))),
-            f"{round(watch_radius_km)}km",
+            f"{watch_disp}{dist_unit}",
             fill=(148, 163, 184, 210),
             font=font,
         )
@@ -191,6 +225,8 @@ def build_ai_composite_png(
     bearing_deg: float | None,
     speed_kmh: float,
     size: int = COMPOSITE_IMAGE_SIZE,
+    unit_system: str = "metric",
+    lightning_points: list[tuple[float, float, float]] | None = None,
 ) -> bytes:
     """Build 768x768 single annotated composite PNG (main map + 3-frame strip + legend) for AI."""
     canvas = Image.new("RGBA", (size, size), (9, 14, 26, 255))
@@ -207,7 +243,7 @@ def build_ai_composite_png(
     # - Legend bar: right of or below main square
     # - Bottom 3-frame history strip: 3 x 168x168 tiles at y=588..756
     ts_str = newest_ts.strftime("%H:%M UTC") if newest_ts else "No radar frames"
-    motion_str = format_motion_text(bearing_deg, speed_kmh)
+    motion_str = format_motion_text(bearing_deg, speed_kmh, unit_system=unit_system)
     header_txt = f"PRECIP RADAR COMPOSITE | {provider_name} | {ts_str} | Motion: {motion_str}"
     draw.text((14, 12), header_txt, fill=(248, 250, 252, 255), font=font)
 
@@ -222,6 +258,8 @@ def build_ai_composite_png(
         bearing_deg=bearing_deg,
         speed_kmh=speed_kmh,
         label_top=f"NOW ({ts_str})",
+        unit_system=unit_system,
+        lightning_points=lightning_points,
     )
     canvas.paste(main_img, (main_x, main_y))
 
@@ -245,22 +283,27 @@ def build_ai_composite_png(
         draw.rectangle([lx, by, lx + 18, by + 16], fill=col, outline=(148, 163, 184, 180))
         draw.text((lx + 24, by + 2), lbl, fill=(203, 213, 225, 255), font=font)
 
+    dist_unit = distance_unit_label(unit_system)
+    alert_disp = round(convert_distance(alert_radius_km, unit_system))
+    watch_disp = round(convert_distance(watch_radius_km, unit_system))
     key_y = ly + 260
     draw.text((lx, key_y), "Map Key:", fill=(226, 232, 240, 255), font=font)
     draw.text((lx, key_y + 20), "o Center = Home", fill=(56, 189, 248, 255), font=font)
     draw.text(
         (lx, key_y + 38),
-        f"-- {round(alert_radius_km)} km Alert",
+        f"-- {alert_disp} {dist_unit} Alert",
         fill=(251, 191, 36, 255),
         font=font,
     )
     draw.text(
         (lx, key_y + 56),
-        f"__ {round(watch_radius_km)} km Watch",
+        f"__ {watch_disp} {dist_unit} Watch",
         fill=(148, 163, 184, 255),
         font=font,
     )
     draw.text((lx, key_y + 74), "-> Motion Vec", fill=(56, 189, 248, 255), font=font)
+    if lightning_points:
+        draw.text((lx, key_y + 92), "<> Lightning", fill=(250, 204, 21, 255), font=font)
 
     # Bottom 3-frame history strip
     strip_y = 584
@@ -311,12 +354,14 @@ def build_camera_gif(
     bearing_deg: float | None,
     speed_kmh: float,
     size: int = CAMERA_IMAGE_SIZE,
+    unit_system: str = "metric",
+    lightning_points: list[tuple[float, float, float]] | None = None,
 ) -> bytes:
     """Build 512x512 animated GIF loop (~6 real frames + ~4 FORECAST extrapolated frames)."""
     ordered = sorted(real_frames, key=lambda x: x[0])[-6:]
     pil_frames: list[Image.Image] = []
     durations_ms: list[int] = []
-    motion_txt = format_motion_text(bearing_deg, speed_kmh)
+    motion_txt = format_motion_text(bearing_deg, speed_kmh, unit_system=unit_system)
 
     if not ordered:
         empty = _render_radar_square(
@@ -326,6 +371,8 @@ def build_camera_gif(
             alert_radius_km=alert_radius_km,
             label_top="Precip · All Clear",
             label_bottom="Waiting for radar frames",
+            unit_system=unit_system,
+            lightning_points=lightning_points,
         ).convert("RGB")
         buf = io.BytesIO()
         empty.save(buf, format="GIF")
@@ -344,6 +391,8 @@ def build_camera_gif(
             label_top=f"{provider_name} · {ts.strftime('%H:%M UTC')}",
             label_bottom=f"Motion: {motion_txt}",
             is_forecast=False,
+            unit_system=unit_system,
+            lightning_points=lightning_points if is_last_real else None,
         ).convert("P", palette=Image.Palette.ADAPTIVE, colors=128)
         pil_frames.append(img)
         durations_ms.append(750 if is_last_real else 450)
@@ -360,6 +409,7 @@ def build_camera_gif(
             label_top=f"+{offset_min}m ({fc_ts.strftime('%H:%M UTC')})",
             label_bottom=f"Extrapolated · {motion_txt}",
             is_forecast=True,
+            unit_system=unit_system,
         ).convert("P", palette=Image.Palette.ADAPTIVE, colors=128)
         pil_frames.append(img)
         durations_ms.append(550)

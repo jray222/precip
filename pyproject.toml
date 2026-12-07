@@ -1,6 +1,6 @@
 [project]
 name = "precip"
-version = "0.1.0"
+version = "0.2.0"
 description = "AI Radar Nowcast for Home Assistant (HACS)"
 readme = "README.md"
 license = { text = "MIT" }

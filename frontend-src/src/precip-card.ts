@@ -5,13 +5,17 @@ import "./components/sources-strip.js";
 import "./components/timeline-bar.js";
 import "./precip-card-editor.js";
 import {
+  formatDistance,
+  formatMotion,
   formatShortTime,
   safeWeatherGovUrl,
   type HassEntity,
   type HomeAssistant,
+  type LightningMeta,
   type NWSAlertItem,
   type PrecipCardConfig,
   type PrecipStatusAttributes,
+  type UnitSystem,
 } from "./types.js";
 
 const HAZARD_META: Record<string, { icon: string; label: string }> = {
@@ -48,10 +52,13 @@ export class PrecipCard extends LitElement {
     compact: false,
     show_radar: true,
     show_sources: true,
+    show_lightning: true,
+    units: "auto",
   };
   @state() private _expandedAlertIdx: number | null = null;
   @state() private _aiExpanded = true;
   @state() private _busy = false;
+  @state() private _unitOverride: UnitSystem | null = null;
 
   public static getConfigElement(): HTMLElement {
     return document.createElement("precip-card-editor");
@@ -64,6 +71,8 @@ export class PrecipCard extends LitElement {
       compact: false,
       show_radar: true,
       show_sources: true,
+      show_lightning: true,
+      units: "auto",
     };
   }
 
@@ -77,7 +86,50 @@ export class PrecipCard extends LitElement {
       compact: Boolean(config.compact),
       show_radar: config.show_radar !== false,
       show_sources: config.show_sources !== false,
+      show_lightning: config.show_lightning !== false,
+      units: config.units || "auto",
     };
+    this._loadUnitOverride();
+  }
+
+  private _unitStorageKey(): string {
+    return `precip_card_units:${this._config.entity || "default"}`;
+  }
+
+  private _loadUnitOverride(): void {
+    try {
+      const saved = window.localStorage?.getItem(this._unitStorageKey());
+      if (saved === "imperial" || saved === "metric") {
+        this._unitOverride = saved;
+      } else {
+        this._unitOverride = null;
+      }
+    } catch {
+      this._unitOverride = null;
+    }
+  }
+
+  private _setUnitOverride(unit: UnitSystem): void {
+    this._unitOverride = unit;
+    try {
+      window.localStorage?.setItem(this._unitStorageKey(), unit);
+    } catch {
+      // ignore storage errors in restricted environments
+    }
+  }
+
+  private _resolveUnitSystem(attrs: PrecipStatusAttributes): UnitSystem {
+    if (this._unitOverride) return this._unitOverride;
+    if (this._config.units === "imperial" || this._config.units === "metric") {
+      return this._config.units;
+    }
+    if (attrs.unit_system === "imperial" || attrs.unit_system === "metric") {
+      return attrs.unit_system;
+    }
+    if (this.hass?.config?.unit_system?.length === "mi") {
+      return "imperial";
+    }
+    return "metric";
   }
 
   public getCardSize(): number {
@@ -294,6 +346,125 @@ export class PrecipCard extends LitElement {
       opacity: 0.5;
       cursor: default;
     }
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .unit-toggle {
+      display: inline-flex;
+      align-items: center;
+      border-radius: 999px;
+      border: 1px solid var(--divider-color, rgba(148, 163, 184, 0.35));
+      background: var(--secondary-background-color, rgba(148, 163, 184, 0.1));
+      padding: 2px;
+      gap: 2px;
+    }
+    .unit-btn {
+      border: none;
+      background: transparent;
+      color: var(--secondary-text-color, #64748b);
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 999px;
+      cursor: pointer;
+      line-height: 1.2;
+    }
+    .unit-btn.active {
+      background: var(--primary-color, #0ea5e9);
+      color: #ffffff;
+    }
+    .lightning-box {
+      background: var(--secondary-background-color, rgba(148, 163, 184, 0.08));
+      border: 1px solid var(--divider-color, rgba(148, 163, 184, 0.22));
+      border-radius: 10px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .lightning-box.active {
+      border-color: rgba(245, 158, 11, 0.55);
+      background: rgba(245, 158, 11, 0.09);
+    }
+    .lightning-box.alert {
+      border-color: rgba(239, 68, 68, 0.65);
+      background: rgba(239, 68, 68, 0.1);
+    }
+    .lightning-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .lightning-title {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      font-weight: 700;
+    }
+    .lightning-risk-pill {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      text-transform: capitalize;
+    }
+    .risk-none {
+      background: rgba(148, 163, 184, 0.18);
+      color: var(--secondary-text-color, #64748b);
+    }
+    .risk-low {
+      background: rgba(34, 197, 94, 0.18);
+      color: #16a34a;
+    }
+    .risk-moderate {
+      background: rgba(245, 158, 11, 0.2);
+      color: #d97706;
+    }
+    .risk-high {
+      background: rgba(234, 88, 12, 0.22);
+      color: #ea580c;
+    }
+    .risk-extreme {
+      background: rgba(220, 38, 38, 0.22);
+      color: #dc2626;
+    }
+    .lightning-bar-track {
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.22);
+      overflow: hidden;
+    }
+    .lightning-bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      transition: width 0.3s ease;
+    }
+    .lightning-stats {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      font-size: 12px;
+      color: var(--primary-text-color);
+    }
+    .lightning-stat-muted {
+      color: var(--secondary-text-color, #64748b);
+    }
+    .lightning-alert-tag {
+      display: inline-block;
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      background: #dc2626;
+      color: #ffffff;
+      margin-left: 4px;
+    }
     .compass-arrow {
       display: inline-block;
       font-size: 15px;
@@ -421,6 +592,92 @@ export class PrecipCard extends LitElement {
     `;
   }
 
+  private _renderLightningSection(
+    lt: LightningMeta | undefined,
+    unitSystem: UnitSystem,
+    compact: boolean
+  ) {
+    if (this._config.show_lightning === false) return nothing;
+    const prob = Math.max(0, Math.min(100, Number(lt?.probability ?? 0)));
+    const risk = lt?.risk_level || "none";
+    const inWatch = Number(lt?.strikes_in_watch ?? 0);
+    const inAlert = Number(lt?.strikes_in_alert ?? 0);
+    const closestKm = lt?.closest_km ?? null;
+    const closestDir = lt?.closest_direction || "";
+    const trend = lt?.trend || "none";
+
+    if (compact && prob === 0 && inWatch === 0) {
+      return nothing;
+    }
+
+    const barColor =
+      prob >= 80
+        ? "#dc2626"
+        : prob >= 55
+          ? "#ea580c"
+          : prob >= 25
+            ? "#f59e0b"
+            : "#22c55e";
+
+    const boxCls =
+      inAlert > 0 || prob >= 80
+        ? "lightning-box alert"
+        : inWatch > 0 || prob >= 25
+          ? "lightning-box active"
+          : "lightning-box";
+
+    const trendIcon =
+      trend === "increasing"
+        ? "↑ increasing"
+        : trend === "decreasing"
+          ? "↓ decreasing"
+          : trend === "steady"
+            ? "→ steady"
+            : "";
+
+    const closestTxt =
+      closestKm !== null && closestKm !== undefined
+        ? `${formatDistance(closestKm, unitSystem)}${closestDir ? ` ${closestDir}` : ""}`
+        : "None nearby";
+
+    return html`
+      <div class=${boxCls}>
+        <div class="lightning-top">
+          <span class="lightning-title">
+            <span>⚡ Lightning</span>
+            <span class="lightning-risk-pill risk-${risk}">${risk}</span>
+          </span>
+          <span class="lightning-title">${prob}% probability</span>
+        </div>
+        <div class="lightning-bar-track" aria-hidden="true">
+          <div
+            class="lightning-bar-fill"
+            style="width: ${prob}%; background: ${barColor};"
+          ></div>
+        </div>
+        <div class="lightning-stats">
+          <span>
+            <strong>Strikes:</strong>
+            ${inWatch > 0
+              ? html`${inWatch} in watch${inAlert > 0
+                  ? html`<span class="lightning-alert-tag">${inAlert} in alert</span>`
+                  : nothing}`
+              : html`<span class="lightning-stat-muted">0 detected</span>`}
+          </span>
+          <span>
+            <strong>Closest:</strong>
+            <span class=${closestKm === null ? "lightning-stat-muted" : ""}>
+              ${closestTxt}
+            </span>
+          </span>
+          ${trendIcon
+            ? html`<span class="lightning-stat-muted">Trend: ${trendIcon}</span>`
+            : nothing}
+        </div>
+      </div>
+    `;
+  }
+
   protected render() {
     const stateObj = this._findStatusEntity();
     if (!stateObj) {
@@ -441,6 +698,7 @@ export class PrecipCard extends LitElement {
 
     const phase = stateObj.state || "clear";
     const attrs = (stateObj.attributes || {}) as PrecipStatusAttributes;
+    const unitSystem = this._resolveUnitSystem(attrs);
     const sev = Math.max(0, Math.min(5, Number(attrs.severity ?? 0)));
     const sevLabel = attrs.severity_label || "None/Trace";
     const compact = Boolean(this._config.compact) && !this.panelMode;
@@ -456,6 +714,12 @@ export class PrecipCard extends LitElement {
       Number.isFinite(Number(rawBearing))
         ? Number(rawBearing)
         : null;
+    const motionDisplay = formatMotion(
+      bearing,
+      attrs.motion_speed_kmh,
+      unitSystem,
+      attrs.motion
+    );
     const aiMeta = attrs.ai;
     const aiSubtitle =
       aiMeta && !aiMeta.enabled
@@ -479,7 +743,25 @@ export class PrecipCard extends LitElement {
               </div>
             </div>
           </div>
-          <span class="sev-pill sev-${sev}">${sev}/5 ${sevLabel}</span>
+          <div class="header-right">
+            <div class="unit-toggle" role="group" aria-label="Distance units">
+              <button
+                type="button"
+                class="unit-btn ${unitSystem === "imperial" ? "active" : ""}"
+                @click=${() => this._setUnitOverride("imperial")}
+              >
+                mi
+              </button>
+              <button
+                type="button"
+                class="unit-btn ${unitSystem === "metric" ? "active" : ""}"
+                @click=${() => this._setUnitOverride("metric")}
+              >
+                km
+              </button>
+            </div>
+            <span class="sev-pill sev-${sev}">${sev}/5 ${sevLabel}</span>
+          </div>
         </div>
 
         <!-- 2. NWS Banner -->
@@ -544,7 +826,7 @@ export class PrecipCard extends LitElement {
                     >
                   `
                 : nothing}
-              <span>${attrs.motion || "Stationary"}</span>
+              <span>${motionDisplay}</span>
             </span>
             <span class="fact-meta">
               ${bearing !== null ? `Bearing ${Math.round(bearing)}°` : "No translation"}
@@ -560,6 +842,9 @@ export class PrecipCard extends LitElement {
             </span>
           </div>
         </div>
+
+        <!-- 5b. Lightning Strikes Tracking & Probability -->
+        ${this._renderLightningSection(attrs.lightning, unitSystem, compact)}
 
         ${hazards.length > 0
           ? html`

@@ -11,13 +11,14 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import PERCENTAGE, UnitOfTime
+from homeassistant.const import PERCENTAGE, UnitOfLength, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN, INTENSITIES, NAME, PHASES, VERSION
+from .analysis.units import km_to_mi
+from .const import DOMAIN, INTENSITIES, NAME, PHASES, UNIT_SYSTEM_IMPERIAL, VERSION
 from .coordinator import PrecipCoordinatorData, PrecipDataUpdateCoordinator
 
 
@@ -50,6 +51,9 @@ async def async_setup_entry(
         PrecipMotionSensor(coordinator, entry),
         PrecipSummarySensor(coordinator, entry),
         PrecipAICostTodaySensor(coordinator, entry),
+        PrecipLightningProbabilitySensor(coordinator, entry),
+        PrecipLightningStrikesSensor(coordinator, entry),
+        PrecipLightningDistanceSensor(coordinator, entry),
     ]
     async_add_entities(entities)
 
@@ -155,10 +159,36 @@ class PrecipStatusSensor(BasePrecipSensor):
                 else None
             ),
             "end_uncertainty_min": s.forecast.end_uncertainty_min,
+            "unit_system": s.unit_system,
+            "watch_radius_km": s.watch_radius_km,
+            "alert_radius_km": s.alert_radius_km,
             "motion": s.motion_text,
             "motion_bearing": s.consensus.bearing_deg,
             "motion_speed_kmh": s.consensus.speed_kmh,
+            "motion_speed_mph": round(km_to_mi(s.consensus.speed_kmh), 1),
             "confidence": int(round(s.forecast.confidence * 100)),
+            "lightning": {
+                "probability": s.lightning.probability,
+                "risk_level": s.lightning.risk_level,
+                "strikes_in_watch": s.lightning.strikes_in_watch,
+                "strikes_in_alert": s.lightning.strikes_in_alert,
+                "closest_km": s.lightning.closest_km,
+                "closest_mi": (
+                    round(km_to_mi(s.lightning.closest_km), 1)
+                    if s.lightning.closest_km is not None
+                    else None
+                ),
+                "closest_bearing": s.lightning.closest_bearing_deg,
+                "closest_direction": s.lightning.closest_bearing_cardinal,
+                "trend": s.lightning.trend,
+                "last_strike": (
+                    s.lightning.last_strike_utc.isoformat()
+                    if s.lightning.last_strike_utc
+                    else None
+                ),
+                "reasons": s.lightning.reasons,
+                "source_online": s.lightning.source_online,
+            },
             "camera_entity_id": "camera.precip",
             "providers": providers_list,
             "nws_alerts": alerts_list,
@@ -323,9 +353,17 @@ class PrecipMotionSensor(BasePrecipSensor):
     def extra_state_attributes(self) -> dict[str, Any]:
         if not self.snap:
             return {}
+        speed_mph = round(km_to_mi(self.snap.consensus.speed_kmh), 1)
         return {
             "bearing": self.snap.consensus.bearing_deg,
-            "speed": self.snap.consensus.speed_kmh,
+            "speed": (
+                speed_mph
+                if self.snap.unit_system == UNIT_SYSTEM_IMPERIAL
+                else self.snap.consensus.speed_kmh
+            ),
+            "speed_kmh": self.snap.consensus.speed_kmh,
+            "speed_mph": speed_mph,
+            "unit_system": self.snap.unit_system,
             "trend": self.snap.consensus.trend,
         }
 
@@ -377,4 +415,118 @@ class PrecipAICostTodaySensor(BasePrecipSensor):
             "input_tokens": self.snap.ai_input_tokens_today,
             "output_tokens": self.snap.ai_output_tokens_today,
             "tokens": self.snap.ai_input_tokens_today + self.snap.ai_output_tokens_today,
+        }
+
+
+class PrecipLightningProbabilitySensor(BasePrecipSensor):
+    """Estimated lightning probability percentage (0-100%)."""
+
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, coordinator: PrecipDataUpdateCoordinator, entry: ConfigEntry) -> None:
+        super().__init__(coordinator, entry, "lightning_probability", "Lightning probability")
+
+    @property
+    def native_value(self) -> int | None:
+        if not self.snap:
+            return None
+        return self.snap.lightning.probability
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        if not self.snap:
+            return {}
+        lt = self.snap.lightning
+        return {
+            "risk_level": lt.risk_level,
+            "strikes_in_watch": lt.strikes_in_watch,
+            "strikes_in_alert": lt.strikes_in_alert,
+            "closest_km": lt.closest_km,
+            "closest_mi": round(km_to_mi(lt.closest_km), 1) if lt.closest_km is not None else None,
+            "closest_bearing": lt.closest_bearing_deg,
+            "closest_direction": lt.closest_bearing_cardinal,
+            "trend": lt.trend,
+            "reasons": lt.reasons,
+            "last_strike": lt.last_strike_utc.isoformat() if lt.last_strike_utc else None,
+        }
+
+
+class PrecipLightningStrikesSensor(BasePrecipSensor):
+    """Count of active lightning strike cells detected within the watch radius."""
+
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, coordinator: PrecipDataUpdateCoordinator, entry: ConfigEntry) -> None:
+        super().__init__(coordinator, entry, "lightning_strikes", "Lightning strikes")
+
+    @property
+    def native_value(self) -> int | None:
+        if not self.snap:
+            return None
+        return self.snap.lightning.strikes_in_watch
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        if not self.snap:
+            return {}
+        lt = self.snap.lightning
+        return {
+            "strikes_in_alert": lt.strikes_in_alert,
+            "closest_km": lt.closest_km,
+            "closest_mi": round(km_to_mi(lt.closest_km), 1) if lt.closest_km is not None else None,
+            "closest_direction": lt.closest_bearing_cardinal,
+            "trend": lt.trend,
+            "last_strike": lt.last_strike_utc.isoformat() if lt.last_strike_utc else None,
+            "source_online": lt.source_online,
+        }
+
+
+class PrecipLightningDistanceSensor(BasePrecipSensor):
+    """Distance to the closest detected lightning strike cell."""
+
+    _attr_device_class = SensorDeviceClass.DISTANCE
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 1
+
+    def __init__(self, coordinator: PrecipDataUpdateCoordinator, entry: ConfigEntry) -> None:
+        super().__init__(coordinator, entry, "lightning_distance", "Closest lightning")
+
+    @property
+    def native_unit_of_measurement(self) -> str:
+        unit_sys = (
+            self.snap.unit_system
+            if self.snap
+            else self.coordinator.get_unit_system()
+        )
+        return (
+            UnitOfLength.MILES
+            if unit_sys == UNIT_SYSTEM_IMPERIAL
+            else UnitOfLength.KILOMETERS
+        )
+
+    @property
+    def suggested_unit_of_measurement(self) -> str:
+        return self.native_unit_of_measurement
+
+    @property
+    def native_value(self) -> float | None:
+        if not self.snap or self.snap.lightning.closest_km is None:
+            return None
+        if self.snap.unit_system == UNIT_SYSTEM_IMPERIAL:
+            return round(km_to_mi(self.snap.lightning.closest_km), 1)
+        return round(self.snap.lightning.closest_km, 1)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        if not self.snap:
+            return {}
+        lt = self.snap.lightning
+        return {
+            "closest_km": lt.closest_km,
+            "closest_mi": round(km_to_mi(lt.closest_km), 1) if lt.closest_km is not None else None,
+            "bearing_deg": lt.closest_bearing_deg,
+            "direction": lt.closest_bearing_cardinal,
+            "in_alert_radius": lt.strikes_in_alert > 0,
+            "last_strike": lt.last_strike_utc.isoformat() if lt.last_strike_utc else None,
         }

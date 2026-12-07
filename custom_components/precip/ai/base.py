@@ -211,6 +211,7 @@ def build_template_headline(
     severity: SeverityAssessment,
     alerts: list[AlertSummary],
     local_now: datetime,
+    unit_system: str = "metric",
 ) -> tuple[str, str]:
     """Generate crisp deterministic plain-English headline & details when AI is skipped or fails."""
     p_noun = {
@@ -223,7 +224,9 @@ def build_template_headline(
     if intensity_word == "None":
         intensity_word = "Light"
 
-    motion_txt = format_motion_text(consensus.bearing_deg, consensus.speed_kmh)
+    motion_txt = format_motion_text(
+        consensus.bearing_deg, consensus.speed_kmh, unit_system=unit_system
+    )
 
     if not consensus.present:
         if alerts:
@@ -267,11 +270,12 @@ def merge_ai_with_deterministic(
     ai_verdict: AIVerdict | None,
     now_utc: datetime,
     local_now: datetime | None = None,
+    unit_system: str = "metric",
 ) -> MergedForecast:
     """Merge deterministic radar consensus with optional AI verdict per §6.4 rules."""
     loc_now = local_now or now_utc
     det_headline, det_details = build_template_headline(
-        consensus, severity_assessment, alerts, loc_now
+        consensus, severity_assessment, alerts, loc_now, unit_system=unit_system
     )
     det_intensity = (
         dbz_to_intensity_class(consensus.peak_dbz) if consensus.present else "none"

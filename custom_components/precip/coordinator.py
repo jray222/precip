@@ -16,6 +16,7 @@ from typing import Any
 
 import numpy as np
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import UnitOfLength
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
@@ -40,6 +41,11 @@ from .analysis.consensus import (
     compute_consensus,
     vote_from_motion,
 )
+from .analysis.lightning import (
+    LightningAssessment,
+    LightningObservation,
+    assess_lightning,
+)
 from .analysis.motion import (
     ProviderMotionResult,
     analyze_provider_frames,
@@ -52,6 +58,7 @@ from .analysis.severity import (
     estimate_severity,
 )
 from .analysis.tiles import TileCache, bbox_from_center, choose_zoom
+from .analysis.units import km_to_mi, resolve_unit_system
 from .const import (
     AI_BACKEND_ANTHROPIC,
     AI_BACKEND_GEMINI,
@@ -78,6 +85,7 @@ from .const import (
     CONF_PROVIDERS,
     CONF_SILENT_END_UPDATES,
     CONF_SOUND_FIRST_ONLY,
+    CONF_UNIT_SYSTEM,
     CONF_UPDATE_INTERVAL_MIN,
     CONF_WATCH_RADIUS_KM,
     DEFAULT_AI_PRICE_IN,
@@ -90,12 +98,14 @@ from .const import (
     DEFAULT_NWS_BYPASS,
     DEFAULT_SILENT_END_UPDATES,
     DEFAULT_SOUND_FIRST_ONLY,
+    DEFAULT_UNIT_SYSTEM,
     DEFAULT_UPDATE_INTERVAL_MIN,
     DEFAULT_WATCH_RADIUS_KM,
     DOMAIN,
     FILE_RETENTION_DAYS,
     PROVIDER_IEM_NEXRAD,
     PROVIDER_INFO,
+    PROVIDER_NOAA_LIGHTNING,
     PROVIDER_NOAA_MRMS,
     PROVIDER_NWS_ALERTS,
     PROVIDER_OPENMETEO,
@@ -109,6 +119,7 @@ from .const import (
 from .notify_engine import NotifyEngine, NotifyOptions
 from .providers import (
     IEMNexradProvider,
+    NoaaLightningProvider,
     NoaaMrmsProvider,
     OpenWeatherMapProvider,
     RadarFrame,
@@ -145,6 +156,10 @@ class PrecipCoordinatorData:
     next_update_utc: datetime
     snoozed_until_utc: datetime | None
     attributions: list[dict[str, str]] = field(default_factory=list)
+    lightning: LightningAssessment = field(default_factory=LightningAssessment)
+    unit_system: str = "metric"
+    watch_radius_km: float = DEFAULT_WATCH_RADIUS_KM
+    alert_radius_km: float = DEFAULT_ALERT_RADIUS_KM
 
 
 SAFE_EVENT_KEY_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
@@ -288,11 +303,30 @@ class PrecipDataUpdateCoordinator(DataUpdateCoordinator[PrecipCoordinatorData]):
         self.ai_cost_today: float = 0.0
         self._force_ai_once: bool = False
         self._providers_cache: dict[str, RadarProvider] = {}
+        self._lightning_provider: NoaaLightningProvider | None = None
 
     @property
     def config(self) -> dict[str, Any]:
         """Merged config entry data and options."""
         return {**self.entry.data, **self.entry.options}
+
+    def get_unit_system(self) -> str:
+        """Resolve configured distance/speed unit system ('imperial' or 'metric')."""
+        configured = self.config.get(CONF_UNIT_SYSTEM, DEFAULT_UNIT_SYSTEM)
+        units = getattr(self.hass.config, "units", None)
+        hass_is_imperial = bool(
+            units is not None
+            and getattr(units, "length_unit", None) == UnitOfLength.MILES
+        )
+        return resolve_unit_system(configured, hass_is_imperial)
+
+    def _get_lightning_provider(self) -> NoaaLightningProvider:
+        if self._lightning_provider is None:
+            session = async_get_clientsession(self.hass)
+            self._lightning_provider = NoaaLightningProvider(
+                session, self.hass.async_add_executor_job
+            )
+        return self._lightning_provider
 
     def get_coordinates(self) -> tuple[float, float]:
         """Return configured coordinates or Home Assistant zone.home coordinates."""
@@ -405,6 +439,7 @@ class PrecipDataUpdateCoordinator(DataUpdateCoordinator[PrecipCoordinatorData]):
 
         cfg = self.config
         lat, lon = self.get_coordinates()
+        unit_system = self.get_unit_system()
         watch_km = float(cfg.get(CONF_WATCH_RADIUS_KM, DEFAULT_WATCH_RADIUS_KM))
         alert_km = float(cfg.get(CONF_ALERT_RADIUS_KM, DEFAULT_ALERT_RADIUS_KM))
         enabled_providers: list[str] = list(
@@ -423,6 +458,7 @@ class PrecipDataUpdateCoordinator(DataUpdateCoordinator[PrecipCoordinatorData]):
         votes: list[ProviderVote] = []
         env = NumericEnvironment(online=False)
         nws_alerts: list[AlertSummary] = []
+        lightning_obs = LightningObservation(online=False)
 
         # Build parallel tasks with strict 20s per-provider timeout (§4)
         async def _run_radar(pkey: str) -> tuple[str, list[RadarFrame]]:
@@ -441,6 +477,16 @@ class PrecipDataUpdateCoordinator(DataUpdateCoordinator[PrecipCoordinatorData]):
             async with asyncio.timeout(PROVIDER_TIMEOUT_SEC):
                 return await fetch_nws_alerts(session, lat, lon)
 
+        async def _run_lightning() -> LightningObservation:
+            prov = self._get_lightning_provider()
+            async with asyncio.timeout(PROVIDER_TIMEOUT_SEC):
+                return await prov.async_get_observation(
+                    bbox=bbox,
+                    watch_radius_km=watch_km,
+                    alert_radius_km=alert_km,
+                    now_utc=now_utc,
+                )
+
         task_keys: list[str] = []
         coros: list[Any] = []
         for pkey in enabled_providers:
@@ -453,6 +499,9 @@ class PrecipDataUpdateCoordinator(DataUpdateCoordinator[PrecipCoordinatorData]):
             elif pkey == PROVIDER_NWS_ALERTS:
                 task_keys.append(pkey)
                 coros.append(_run_nws())
+            elif pkey == PROVIDER_NOAA_LIGHTNING:
+                task_keys.append(pkey)
+                coros.append(_run_lightning())
 
         raw_results = await asyncio.gather(*coros, return_exceptions=True)
 
@@ -515,11 +564,26 @@ class PrecipDataUpdateCoordinator(DataUpdateCoordinator[PrecipCoordinatorData]):
                 provider_health[pkey] = True
                 nws_alerts = res
 
+            elif pkey == PROVIDER_NOAA_LIGHTNING:
+                provider_health[pkey] = True
+                lightning_obs = res
+
         has_nws_warning = any(a.is_warning for a in nws_alerts)
         consensus = compute_consensus(
             votes,
             motion_by_provider=motion_by_provider,
             has_nws_warning=has_nws_warning,
+        )
+        lightning = assess_lightning(
+            observation=lightning_obs,
+            env=env,
+            peak_dbz=consensus.peak_dbz,
+            present=consensus.present,
+            precip_in_watch=consensus.precip_in_watch,
+            storm_bearing_deg=consensus.bearing_deg,
+            alert_radius_km=alert_km,
+            watch_radius_km=watch_km,
+            nws_alerts=nws_alerts,
         )
         severity = estimate_severity(
             peak_dbz=consensus.peak_dbz,
@@ -529,7 +593,14 @@ class PrecipDataUpdateCoordinator(DataUpdateCoordinator[PrecipCoordinatorData]):
             present=consensus.present,
             env=env,
             nws_alerts=nws_alerts,
+            unit_system=unit_system,
+            lightning_in_alert=lightning.strikes_in_alert,
+            lightning_closest_km=lightning.closest_km,
+            lightning_probability=lightning.probability,
         )
+        lightning_points = [
+            (c.x_frac, c.y_frac, c.intensity) for c in lightning.cells
+        ]
 
         # Pick best radar frames for camera loop & AI composite
         best_key = consensus.best_radar_provider
@@ -559,6 +630,8 @@ class PrecipDataUpdateCoordinator(DataUpdateCoordinator[PrecipCoordinatorData]):
                 alert_radius_km=alert_km,
                 bearing_deg=consensus.bearing_deg,
                 speed_kmh=consensus.speed_kmh,
+                unit_system=unit_system,
+                lightning_points=lightning_points,
             )
         )
 
@@ -571,6 +644,7 @@ class PrecipDataUpdateCoordinator(DataUpdateCoordinator[PrecipCoordinatorData]):
         composite_png_bytes: bytes | None = None
 
         facts_payload: dict[str, Any] = {
+            "unit_system": unit_system,
             "consensus": {
                 "present": consensus.present,
                 "at_home": consensus.at_home,
@@ -580,9 +654,24 @@ class PrecipDataUpdateCoordinator(DataUpdateCoordinator[PrecipCoordinatorData]):
                 "mean_dbz": consensus.mean_dbz,
                 "bearing_deg": consensus.bearing_deg,
                 "speed_kmh": consensus.speed_kmh,
+                "speed_mph": round(km_to_mi(consensus.speed_kmh), 1),
                 "trend": consensus.trend,
                 "confidence": consensus.confidence,
                 "disagreement": consensus.disagreement,
+            },
+            "lightning": {
+                "probability": lightning.probability,
+                "risk_level": lightning.risk_level,
+                "strikes_in_watch": lightning.strikes_in_watch,
+                "strikes_in_alert": lightning.strikes_in_alert,
+                "closest_km": lightning.closest_km,
+                "closest_mi": (
+                    round(km_to_mi(lightning.closest_km), 1)
+                    if lightning.closest_km is not None
+                    else None
+                ),
+                "closest_direction": lightning.closest_bearing_cardinal,
+                "trend": lightning.trend,
             },
             "providers": [
                 {
@@ -633,6 +722,8 @@ class PrecipDataUpdateCoordinator(DataUpdateCoordinator[PrecipCoordinatorData]):
                     alert_radius_km=alert_km,
                     bearing_deg=consensus.bearing_deg,
                     speed_kmh=consensus.speed_kmh,
+                    unit_system=unit_system,
+                    lightning_points=lightning_points,
                 )
             )
             # Archive storm snapshot for precip.benchmark_ai (§10) & prune >7d files (§13)
@@ -678,6 +769,7 @@ class PrecipDataUpdateCoordinator(DataUpdateCoordinator[PrecipCoordinatorData]):
             ai_verdict=ai_verdict,
             now_utc=now_utc,
             local_now=dt_util.as_local(now_utc),
+            unit_system=unit_system,
         )
 
         notify_opts = NotifyOptions(
@@ -733,7 +825,9 @@ class PrecipDataUpdateCoordinator(DataUpdateCoordinator[PrecipCoordinatorData]):
             nws_alerts=nws_alerts,
             provider_health=provider_health,
             provider_errors=provider_errors,
-            motion_text=format_motion_text(consensus.bearing_deg, consensus.speed_kmh),
+            motion_text=format_motion_text(
+                consensus.bearing_deg, consensus.speed_kmh, unit_system=unit_system
+            ),
             camera_gif_bytes=camera_gif_bytes,
             composite_png_bytes=composite_png_bytes,
             ai_calls_today=self.ai_calls_today,
@@ -748,6 +842,10 @@ class PrecipDataUpdateCoordinator(DataUpdateCoordinator[PrecipCoordinatorData]):
                 else None
             ),
             attributions=attributions,
+            lightning=lightning,
+            unit_system=unit_system,
+            watch_radius_km=watch_km,
+            alert_radius_km=alert_km,
         )
 
     async def async_benchmark_ai(self, max_events: int = 5) -> dict[str, Any]:
