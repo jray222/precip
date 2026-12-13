@@ -6,7 +6,7 @@ from homeassistant.const import Platform
 
 DOMAIN = "precip"
 NAME = "Precip"
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 REPO_URL = "https://github.com/jray222/precip"
 USER_AGENT = f"precip/{VERSION} ({REPO_URL})"
 
