@@ -41,7 +41,7 @@ async def fetch_openmeteo_numeric(
         "hourly": "temperature_2m,dew_point_2m,wind_gusts_10m,cape,lifted_index,convective_inhibition",
         "past_minutely_15": "2",
         "forecast_minutely_15": "8",
-        "forecast_hours": "3",
+        "forecast_hours": "48",
         "timezone": "GMT",
     }
     url = f"{OPENMETEO_URL}?{urlencode(params)}"
@@ -109,7 +109,17 @@ async def fetch_openmeteo_numeric(
 
     # Hourly thermodynamic / wind signals
     hourly = data.get("hourly") or {}
-    temps = [x for x in (hourly.get("temperature_2m") or []) if x is not None]
+    hourly_times_raw: list[str] = hourly.get("time") or []
+    hourly_temps_raw: list[float | None] = hourly.get("temperature_2m") or []
+    hourly_temps_c: list[tuple[datetime, float]] = []
+    for idx, t_str in enumerate(hourly_times_raw):
+        if idx >= len(hourly_temps_raw) or hourly_temps_raw[idx] is None:
+            continue
+        dt = _parse_local_or_utc(t_str)
+        if dt is not None:
+            hourly_temps_c.append((dt, float(hourly_temps_raw[idx])))
+
+    temps = [x for x in hourly_temps_raw if x is not None]
     dews = [x for x in (hourly.get("dew_point_2m") or []) if x is not None]
     gusts = [float(x or 0.0) for x in (hourly.get("wind_gusts_10m") or [])]
     capes = [float(x or 0.0) for x in (hourly.get("cape") or [])]
@@ -147,6 +157,7 @@ async def fetch_openmeteo_numeric(
         lightning_potential=round(max(valid_lpi), 2) if valid_lpi else None,
         weather_code=primary_wcode,
         precip_type=p_type,
+        hourly_temps_c=hourly_temps_c,
     )
 
     vote = ProviderVote(

@@ -16,7 +16,7 @@ from typing import Any
 
 import numpy as np
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import UnitOfLength
+from homeassistant.const import UnitOfLength, UnitOfTemperature
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
@@ -78,6 +78,7 @@ from .const import (
     CONF_LEAD_TIME_MIN,
     CONF_LONGITUDE,
     CONF_MIN_SEVERITY,
+    CONF_NOTIFY_MISLEADING_HIGH,
     CONF_NOTIFY_ON_END,
     CONF_NOTIFY_TARGETS,
     CONF_NWS_BYPASS,
@@ -94,6 +95,7 @@ from .const import (
     DEFAULT_CLICK_PATH,
     DEFAULT_LEAD_TIME_MIN,
     DEFAULT_MIN_SEVERITY,
+    DEFAULT_NOTIFY_MISLEADING_HIGH,
     DEFAULT_NOTIFY_ON_END,
     DEFAULT_NWS_BYPASS,
     DEFAULT_SILENT_END_UPDATES,
@@ -114,6 +116,8 @@ from .const import (
     PROVIDER_TIMEOUT_SEC,
     PROVIDER_WEIGHTS,
     RADAR_IMAGERY_PROVIDERS,
+    UNIT_SYSTEM_IMPERIAL,
+    UNIT_SYSTEM_METRIC,
     default_providers_for_location,
 )
 from .notify_engine import NotifyEngine, NotifyOptions
@@ -772,6 +776,20 @@ class PrecipDataUpdateCoordinator(DataUpdateCoordinator[PrecipCoordinatorData]):
             unit_system=unit_system,
         )
 
+        configured_unit = cfg.get(CONF_UNIT_SYSTEM)
+        if configured_unit == UNIT_SYSTEM_IMPERIAL:
+            use_fahrenheit = True
+        elif configured_unit == UNIT_SYSTEM_METRIC:
+            use_fahrenheit = False
+        else:
+            units = getattr(self.hass.config, "units", None)
+            temp_unit = getattr(units, "temperature_unit", None)
+            use_fahrenheit = (
+                temp_unit == UnitOfTemperature.FAHRENHEIT
+                if temp_unit is not None
+                else unit_system == UNIT_SYSTEM_IMPERIAL
+            )
+
         notify_opts = NotifyOptions(
             notify_targets=list(cfg.get(CONF_NOTIFY_TARGETS) or []),
             lead_time_min=int(cfg.get(CONF_LEAD_TIME_MIN, DEFAULT_LEAD_TIME_MIN)),
@@ -783,8 +801,12 @@ class PrecipDataUpdateCoordinator(DataUpdateCoordinator[PrecipCoordinatorData]):
                 cfg.get(CONF_SILENT_END_UPDATES, DEFAULT_SILENT_END_UPDATES)
             ),
             notify_on_end=bool(cfg.get(CONF_NOTIFY_ON_END, DEFAULT_NOTIFY_ON_END)),
+            notify_misleading_high=bool(
+                cfg.get(CONF_NOTIFY_MISLEADING_HIGH, DEFAULT_NOTIFY_MISLEADING_HIGH)
+            ),
             nws_warning_bypass=bool(cfg.get(CONF_NWS_BYPASS, DEFAULT_NWS_BYPASS)),
             click_path=str(cfg.get(CONF_CLICK_PATH, DEFAULT_CLICK_PATH)),
+            use_fahrenheit=use_fahrenheit,
         )
 
         frame_sig = (
@@ -792,6 +814,7 @@ class PrecipDataUpdateCoordinator(DataUpdateCoordinator[PrecipCoordinatorData]):
             if best_frames
             else now_utc.strftime("%Y-%m-%dT%H:%M")
         )
+        local_now = dt_util.as_local(now_utc)
         await self.notify_engine.async_process_tick(
             consensus=consensus,
             forecast=merged,
@@ -799,6 +822,12 @@ class PrecipDataUpdateCoordinator(DataUpdateCoordinator[PrecipCoordinatorData]):
             options=notify_opts,
             now_utc=now_utc,
             frame_signature=frame_sig,
+        )
+        await self.notify_engine.async_check_misleading_high(
+            environment=env,
+            options=notify_opts,
+            now_utc=now_utc,
+            local_now=local_now,
         )
 
         interval = self.update_interval or timedelta(minutes=DEFAULT_UPDATE_INTERVAL_MIN)

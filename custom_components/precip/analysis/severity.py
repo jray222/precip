@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime
 
 from ..const import SEVERITY_LABELS, VALID_HAZARDS
 from .units import format_distance, format_speed
@@ -41,6 +42,7 @@ class NumericEnvironment:
     lightning_potential: float | None = None
     weather_code: int | None = None
     precip_type: str = "rain"  # "rain" | "snow" | "freezing_rain" | "mix"
+    hourly_temps_c: list[tuple[datetime, float]] = field(default_factory=list)
 
 
 @dataclass

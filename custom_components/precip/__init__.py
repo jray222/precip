@@ -7,8 +7,9 @@ from datetime import timedelta
 
 import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import Event, HomeAssistant, ServiceCall
+from homeassistant.core import Event, HomeAssistant, ServiceCall, callback
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.event import async_track_time_change
 
 from .const import (
     ACTION_SNOOZE,
@@ -86,6 +87,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     entry.async_on_unload(
         hass.bus.async_listen("mobile_app_notification_action", _handle_mobile_action)
     )
+
+    @callback
+    def _handle_scheduled_high_check(_now) -> None:
+        hass.async_create_task(coordinator.async_request_refresh())
+
+    for check_hour in (6, 20):
+        entry.async_on_unload(
+            async_track_time_change(
+                hass,
+                _handle_scheduled_high_check,
+                hour=check_hour,
+                minute=0,
+                second=0,
+            )
+        )
 
     _async_register_services(hass)
     return True

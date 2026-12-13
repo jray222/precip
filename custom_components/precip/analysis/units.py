@@ -76,3 +76,15 @@ def format_speed(
     val = convert_speed(kmh, unit_system)
     unit = speed_unit_label(unit_system)
     return f"{round(val)} {unit}"
+
+
+def c_to_f(temp_c: float) -> float:
+    """Convert Celsius to Fahrenheit."""
+    return (temp_c * 9.0 / 5.0) + 32.0
+
+
+def format_temperature(temp_c: float, use_fahrenheit: bool = False) -> str:
+    """Format a temperature in Celsius into '45°F' or '7°C'."""
+    if use_fahrenheit:
+        return f"{round(c_to_f(temp_c))}°F"
+    return f"{round(temp_c)}°C"

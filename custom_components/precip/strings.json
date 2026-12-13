@@ -56,6 +56,7 @@
           "sound_only_first_or_severity_change": "Sound only on first approaching update or severity increase",
           "silent_end_updates": "Silently update notification when estimated end shifts >= 20 min",
           "notify_on_end": "Send notification when precipitation ends",
+          "notify_misleading_high": "Notify at 8 PM / 6 AM if upcoming daily high is misleading",
           "nws_warning_bypass": "Always notify immediately on NWS Warnings",
           "click_path": "Notification tap destination path",
           "update_interval_min": "Radar polling interval",

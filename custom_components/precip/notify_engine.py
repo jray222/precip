@@ -15,12 +15,14 @@ from homeassistant.util import dt as dt_util
 
 from .ai.base import MergedForecast
 from .analysis.consensus import ConsensusResult
-from .analysis.severity import AlertSummary
+from .analysis.severity import AlertSummary, NumericEnvironment
+from .analysis.temperature import detect_misleading_high, format_misleading_high_message
 from .const import (
     ACTION_SNOOZE,
     DEFAULT_CLICK_PATH,
     DEFAULT_LEAD_TIME_MIN,
     DEFAULT_MIN_SEVERITY,
+    DEFAULT_NOTIFY_MISLEADING_HIGH,
     DEFAULT_NOTIFY_ON_END,
     DEFAULT_NWS_BYPASS,
     DEFAULT_SILENT_END_UPDATES,
@@ -73,8 +75,10 @@ class NotifyOptions:
     sound_only_first_or_severity_change: bool = DEFAULT_SOUND_FIRST_ONLY
     silent_end_updates: bool = DEFAULT_SILENT_END_UPDATES
     notify_on_end: bool = DEFAULT_NOTIFY_ON_END
+    notify_misleading_high: bool = DEFAULT_NOTIFY_MISLEADING_HIGH
     nws_warning_bypass: bool = DEFAULT_NWS_BYPASS
     click_path: str = DEFAULT_CLICK_PATH
+    use_fahrenheit: bool = False
 
 
 def _parse_dt(iso_str: str | None) -> datetime | None:
@@ -128,6 +132,7 @@ class NotifyEngine:
         self.snoozed_event_id: str | None = None
         self.snoozed_until_utc: datetime | None = None
         self.notified_nws_ids: list[str] = []
+        self.notified_misleading_high_keys: list[str] = []
         self.history: list[SentNotification] = []
         self._loaded = False
 
@@ -152,6 +157,9 @@ class NotifyEngine:
             self.snoozed_event_id = stored.get("snoozed_event_id")
             self.snoozed_until_utc = _parse_dt(stored.get("snoozed_until_iso"))
             self.notified_nws_ids = list(stored.get("notified_nws_ids") or [])[-50:]
+            self.notified_misleading_high_keys = list(
+                stored.get("notified_misleading_high_keys") or []
+            )[-30:]
         self._loaded = True
 
     async def async_save(self) -> None:
@@ -178,6 +186,7 @@ class NotifyEngine:
                 self.snoozed_until_utc.isoformat() if self.snoozed_until_utc else None
             ),
             "notified_nws_ids": self.notified_nws_ids[-50:],
+            "notified_misleading_high_keys": self.notified_misleading_high_keys[-30:],
         }
         await self._store.async_save(payload)
 
@@ -708,3 +717,51 @@ class NotifyEngine:
 
         await self.async_save()
         return dispatched
+
+    async def async_check_misleading_high(
+        self,
+        *,
+        environment: NumericEnvironment | None,
+        options: NotifyOptions,
+        now_utc: datetime | None = None,
+        local_now: datetime | None = None,
+    ) -> SentNotification | None:
+        """Notify at 8 PM (for tomorrow) or 6 AM (for today) if daily high is misleading."""
+        await self.async_load()
+        if not options.notify_misleading_high or not options.notify_targets:
+            return None
+        if environment is None or not environment.online or not environment.hourly_temps_c:
+            return None
+
+        ref_utc = now_utc or datetime.now(tz=UTC)
+        ref_local = local_now or dt_util.as_local(ref_utc)
+        result = detect_misleading_high(environment.hourly_temps_c, ref_local)
+        if result is None:
+            return None
+
+        if result.window_key in self.notified_misleading_high_keys:
+            return None
+
+        self.notified_misleading_high_keys.append(result.window_key)
+        self.notified_misleading_high_keys = self.notified_misleading_high_keys[-30:]
+
+        title, message = format_misleading_high_message(
+            result, use_fahrenheit=options.use_fahrenheit
+        )
+        tag = f"{DOMAIN}_misleading_high_{result.target_date.isoformat()}"
+        data = self._build_mobile_data(
+            tag=tag,
+            click_path=options.click_path,
+            silent=False,
+            include_snooze_action=False,
+        )
+        sent = await self._dispatch_to_targets(
+            kind="misleading_high",
+            tag=tag,
+            title=title,
+            message=message,
+            targets=options.notify_targets,
+            data=data,
+        )
+        await self.async_save()
+        return sent

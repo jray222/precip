@@ -38,6 +38,7 @@ from .const import (
     CONF_LONGITUDE,
     CONF_MIN_SEVERITY,
     CONF_NAME,
+    CONF_NOTIFY_MISLEADING_HIGH,
     CONF_NOTIFY_ON_END,
     CONF_NOTIFY_TARGETS,
     CONF_NWS_BYPASS,
@@ -55,6 +56,7 @@ from .const import (
     DEFAULT_LEAD_TIME_MIN,
     DEFAULT_MIN_SEVERITY,
     DEFAULT_NAME,
+    DEFAULT_NOTIFY_MISLEADING_HIGH,
     DEFAULT_NOTIFY_ON_END,
     DEFAULT_NWS_BYPASS,
     DEFAULT_SILENT_END_UPDATES,
@@ -560,6 +562,12 @@ class PrecipOptionsFlow(config_entries.OptionsFlow):
             vol.Required(
                 CONF_NOTIFY_ON_END,
                 default=bool(cfg.get(CONF_NOTIFY_ON_END, DEFAULT_NOTIFY_ON_END)),
+            ): selector.BooleanSelector(),
+            vol.Required(
+                CONF_NOTIFY_MISLEADING_HIGH,
+                default=bool(
+                    cfg.get(CONF_NOTIFY_MISLEADING_HIGH, DEFAULT_NOTIFY_MISLEADING_HIGH)
+                ),
             ): selector.BooleanSelector(),
             vol.Required(
                 CONF_NWS_BYPASS,
