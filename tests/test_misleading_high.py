@@ -101,17 +101,17 @@ def test_detect_misleading_high_ignores_normal_day_and_small_diff() -> None:
     )
     assert detect_misleading_high(normal_hourly, local_now) is None
 
-    # Small overnight difference (1.5°C / ~2.7°F warmer at midnight than daytime)
+    # Negligible overnight difference (0.2°C / <1°F warmer at midnight than daytime)
     small_diff_hourly = _build_hourly_series(
-        today, {0: 6.5, 12: 5.0, 15: 4.0}, default_temp_c=3.0, hours=24
+        today, {0: 5.2, 12: 5.0, 15: 4.0}, default_temp_c=3.0, hours=24
     )
     assert detect_misleading_high(small_diff_hourly, local_now) is None
 
-    # Moderate overnight difference (~5°F / 2.8°C warmer at midnight than daytime) triggers
-    moderate_diff_hourly = _build_hourly_series(
-        today, {0: 6.0, 11: 3.2, 12: 3.0, 15: 2.5}, default_temp_c=2.0, hours=24
+    # 1°F+ (~0.6°C) warmer at midnight than daytime triggers
+    one_deg_hourly = _build_hourly_series(
+        today, {0: 5.6, 12: 5.0, 15: 4.0}, default_temp_c=3.0, hours=24
     )
-    assert detect_misleading_high(moderate_diff_hourly, local_now) is not None
+    assert detect_misleading_high(one_deg_hourly, local_now) is not None
 
     # Outside 6 AM / 8 PM windows
     afternoon_now = datetime(2026, 12, 14, 15, 0, tzinfo=ny)
